@@ -43,7 +43,7 @@ public sealed class GitHubReleaseUpdatePluginTests
         Assert.Equal("github-release-updates", root.GetProperty("id").GetString());
         Assert.Equal("GitHub Release Updates", root.GetProperty("name").GetString());
         Assert.Equal("SceneGallery.Plugin.GitHubReleaseUpdates.dll", root.GetProperty("assembly").GetString());
-        Assert.Equal("2.0", root.GetProperty("requires").GetProperty("sdk").GetString());
+        Assert.Equal("2.1", root.GetProperty("requires").GetProperty("sdk").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("requires").GetProperty("core").ValueKind);
         Assert.Equal("https://github.com/LowTechMaker/GitHubReleaseUpdatePlugin",
             root.GetProperty("update").GetProperty("url").GetString());

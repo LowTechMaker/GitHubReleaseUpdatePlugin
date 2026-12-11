@@ -23,7 +23,7 @@ SDK caller → GitHubReleaseUpdatePlugin → GitHubReleaseClient → HttpClient
 - plugin name 移除非字母數字後形成 assembly suffix；無版本 DLL 優先，其次精確版本 DLL；大小寫不敏感。維持任意非空 asset URL 的既有行為。
 - Changelog trim 後最多 2000 字再加 `...`。不比較 request.CurrentVersion，不下載或安裝。
 - Caller cancellation 與 HTTP timeout 的 OperationCanceledException 向外傳播；其他失敗記錄後回傳 null。畸形 JSON／null asset 的既有無更新行為保留。
-- SDK 套件精確版 `2.0.0`、runtime assembly identity `2.0.0.0`、compile-only、PrivateAssets=all；宿主是唯一 runtime SDK 來源。正式產物帶 `plugin.json`，不帶 SDK、Core 或測試依賴。
+- SDK 套件精確版 `2.1.0`、runtime assembly identity `2.0.0.0`、compile-only、PrivateAssets=all；宿主是唯一 runtime SDK 來源。正式產物帶 `plugin.json`，不帶 SDK、Core 或測試依賴。
 
 ## 決策：2026-09-22
 

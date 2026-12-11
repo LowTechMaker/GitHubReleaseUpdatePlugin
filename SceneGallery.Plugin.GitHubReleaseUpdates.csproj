@@ -18,7 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SceneGallery.PluginSdk" Version="2.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="SceneGallery.PluginSdk" Version="2.1.0" ExcludeAssets="runtime" PrivateAssets="all" />
     <InternalsVisibleTo Include="SceneGallery.Plugin.GitHubReleaseUpdates.Tests" />
   </ItemGroup>
 

@@ -29,9 +29,9 @@ try {
     $metadata = ($json -join "`n") | ConvertFrom-Json
     if (@($metadata.Items.ProjectReference).Count) { throw 'Shipping plugins must consume contracts/packages, not sibling projects.' }
     $sdk = @($metadata.Items.PackageReference | Where-Object Identity -EQ 'SceneGallery.PluginSdk')
-    if ($sdk.Count -ne 1 -or $sdk[0].Version -ne '2.0.0' -or $sdk[0].PrivateAssets -ne 'all' -or
+    if ($sdk.Count -ne 1 -or $sdk[0].Version -ne '2.1.0' -or $sdk[0].PrivateAssets -ne 'all' -or
         'runtime' -notin ($sdk[0].ExcludeAssets -split ';')) { throw 'SDK compile-only package contract changed.' }
-    # This plugin needs no shared Core and carries no source packages: SDK 2.0 only.
+    # This plugin needs no shared Core and carries no source packages: SDK 2.1 only.
     if (@($metadata.Items.PackageReference | Where-Object { $_.Identity -like 'SceneGallery.*' -and $_.Identity -ne 'SceneGallery.PluginSdk' }).Count) {
         throw 'Unexpected SceneGallery package reference; this plugin uses only SceneGallery.PluginSdk.'
     }
@@ -51,9 +51,9 @@ try {
     $manifestPath = Join-Path $output 'plugin.json'
     if (!(Test-Path -LiteralPath $manifestPath)) { throw 'plugin.json is missing from the shipping output.' }
     $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 | ConvertFrom-Json
-    if ($manifest.assembly -ne ($metadata.Properties.AssemblyName + '.dll') -or $manifest.requires.sdk -ne '2.0' -or
+    if ($manifest.assembly -ne ($metadata.Properties.AssemblyName + '.dll') -or $manifest.requires.sdk -ne '2.1' -or
         [string]::IsNullOrWhiteSpace($manifest.id) -or [string]::IsNullOrWhiteSpace($manifest.entryType)) {
-        throw 'plugin.json does not describe this plugin for SDK 2.0.'
+        throw 'plugin.json does not describe this plugin for SDK 2.1.'
     }
     if ($Version -and $manifest.version -ne $Version) { throw "plugin.json version '$($manifest.version)' does not match -Version $Version." }
     foreach ($document in @('AGENTS.md', 'ARCHITECTURE.md', 'HANDOFF.md')) {
