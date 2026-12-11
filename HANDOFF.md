@@ -1,9 +1,21 @@
 # GitHub Release Updates 交接
 
-- 交接版本：v1（2026-09-22）
+- 交接版本：v2（2026-11-25，SDK 2.0 遷移）；v1（2026-09-22）的內容保留在下方歷史段落，其中 SDK 1.3.0／Common 的描述已過時。
 - 必讀：[架構與修改地圖](ARCHITECTURE.md)、[agent 規則](AGENTS.md)。
 - 原工作樹無既有變更；2026-09-22 重構驗證階段未提交、推送或發布。
 
+## v2：遷到 SDK 2.0（2026-11-25，ADR-005 M2 第一個插件）
+
+- 範圍：入口改為 `IPlugin` + `IUpdateSource`（註冊自己）；日誌改 `IPluginLog`；`Dispose` 改 `DisposeAsync`；宿主關閉（`context.Stopping`）會取消進行中的查詢。csproj 以 `SceneGalleryPlugin*` 屬性產生 `plugin.json`（id `github-release-updates`，`requires.sdk` 2.0，無 Core 依賴）。HTTP client、policy、wire models 未改。
+- 部署：`CopyToAppPlugins` 只複製到 `Plugins\github-release-updates\`；刪除 `CopySingleFilePlugin`，不再留散裝 DLL。
+- 測試：由 37/38 項增為 40 項。新增：註冊為唯一 `IUpdateSource`、宿主關閉取消查詢、建置產出的 `plugin.json` 欄位與入口型別。移除：`AssemblyMetadata` 與 `Name`／`Version` 斷言（身份改由 plugin.json 提供）。`ArchitectureTests` 的預期介面清單改為 `IAsyncDisposable`、`IPlugin`、`IPluginCapability`、`IUpdateSource`（第一次跑漏列繼承來的 `IPluginCapability` 而失敗，修預期後通過；沒有放寬任何規則）。
+- 驗證（subagent 於 2026-11-25 實際執行，SDK 2.0.0 由主程式 `scripts/Pack-PluginPackages.ps1` 打進本機 feed）：`eng/Verify-Plugin.ps1` 以 local-feed config 執行，**40 通過／0 失敗／0 略過**，輸出 `PASS: tests, contract dependencies, shipping output, and local documentation`；`eng/PluginLoadProbe` 以正式 loader 載入產物，`PASS: github-release-updates … capabilities=IAsyncDisposable,IPluginCapability,IUpdateSource … SDK=default context`。產物只有 dll、pdb、deps.json、runtimeconfig.json、plugin.json。
+- `Verify-Plugin.ps1` 改為檢查 SDK 2.0.0、禁止 `SceneGallery.PluginCore.dll` 與其他 `SceneGallery.*` 套件、必須有且符合的 `plugin.json`。
+- 沒有驗證：實機載入（設定頁顯示、實際查 GitHub）；沒有連真實 GitHub API。
+- 未解決（M4 處理）：`release.yml` 仍只上傳單一 DLL 資產。SDK 2.0 插件沒有 `plugin.json` 無法載入，宿主也只顯示下載網址，所以現行發版格式裝不起來。發版前必須改成含 `plugin.json` 的封裝（例如 zip），同時 `GitHubReleasePolicy` 目前只挑 `.dll` 資產，需一併決定。
+- 沒有 commit、push 或發布。注意：此 repo 的 `.git` 擁有者是 `CodexSandboxOffline`，一般 git 指令會 dubious ownership；本次只用單次 `-c safe.directory` 讀狀態，未改全域設定。
+
+## v1 歷史（SDK 1.3.0）
 ## 完成範圍
 
 入口拆成 SDK adapter、GitHubReleaseClient、GitHubReleasePolicy；保留原公開介面、metadata 和 release asset 規則。沒有變更下載 URL 限制、錯誤分類、安裝或版本比較行為。

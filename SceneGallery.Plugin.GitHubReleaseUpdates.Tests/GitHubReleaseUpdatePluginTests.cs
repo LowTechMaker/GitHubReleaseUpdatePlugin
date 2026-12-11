@@ -1,5 +1,4 @@
 using System.Net;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using SceneGallery.PluginSdk;
@@ -9,37 +8,62 @@ namespace SceneGallery.Plugin.GitHubReleaseUpdates.Tests;
 public sealed class GitHubReleaseUpdatePluginTests
 {
     [Fact]
-    public void CanCheckUpdate_AcceptsGitHubRepositoryUrl()
+    public async Task CanCheck_AcceptsGitHubRepositoryUrl()
     {
-        using var plugin = new GitHubReleaseUpdatePlugin();
+        await using var plugin = new GitHubReleaseUpdatePlugin();
         var request = new PluginUpdateRequest(
             "Pixiv Authors",
             "1.0.0",
             "https://github.com/LowTechMaker/pixiv-data-plugin");
 
-        Assert.True(plugin.CanCheckUpdate(request));
+        Assert.True(plugin.CanCheck(request));
     }
 
     [Fact]
-    public void AssemblyMetadata_ContainsSelfUpdateUrl()
+    public async Task InitializeAsync_RegistersItselfAsTheOnlyUpdateSource()
     {
-        var updateUrl = typeof(GitHubReleaseUpdatePlugin).Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(attribute => attribute.Key == "PluginUpdateUrl")
-            .Value;
+        var context = new FakePluginContext();
+        await using var plugin = new GitHubReleaseUpdatePlugin();
 
-        Assert.Equal("https://github.com/LowTechMaker/GitHubReleaseUpdatePlugin", updateUrl);
+        await plugin.InitializeAsync(context, CancellationToken.None);
+
+        Assert.Same(plugin, Assert.Single(context.Registered));
+        Assert.Equal([typeof(IUpdateSource)], context.RegisteredAs);
+        Assert.Empty(context.Actions);
     }
 
     [Fact]
-    public async Task CheckUpdateAsync_NormalizesTagAndSelectsExactAssemblyAsset()
+    public void BuiltManifest_DeclaresIdentityUpdateAddressAndRequirements()
+    {
+        // The SDK build targets write plugin.json from the csproj; the test project
+        // receives it next to the plugin assembly. The host reads only this file.
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "plugin.json")));
+        var root = document.RootElement;
+
+        Assert.Equal("github-release-updates", root.GetProperty("id").GetString());
+        Assert.Equal("GitHub Release Updates", root.GetProperty("name").GetString());
+        Assert.Equal("SceneGallery.Plugin.GitHubReleaseUpdates.dll", root.GetProperty("assembly").GetString());
+        Assert.Equal("2.0", root.GetProperty("requires").GetProperty("sdk").GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("requires").GetProperty("core").ValueKind);
+        Assert.Equal("https://github.com/LowTechMaker/GitHubReleaseUpdatePlugin",
+            root.GetProperty("update").GetProperty("url").GetString());
+        Assert.Empty(root.GetProperty("browserProfiles").EnumerateArray());
+
+        // The entry type named there must be a loadable IPlugin with a parameterless constructor.
+        var entry = typeof(GitHubReleaseUpdatePlugin).Assembly.GetType(root.GetProperty("entryType").GetString()!, throwOnError: true)!;
+        Assert.True(typeof(IPlugin).IsAssignableFrom(entry));
+        Assert.NotNull(entry.GetConstructor(Type.EmptyTypes));
+    }
+
+    [Fact]
+    public async Task CheckAsync_NormalizesTagAndSelectsExactAssemblyAsset()
     {
         const string expectedUrl = "https://example.test/SceneGallery.Plugin.BepisDb.dll";
-        using var plugin = CreatePlugin(
+        await using var plugin = CreatePlugin(
             "v1.2.3",
             ("SceneGallery.Plugin.BepisDb.dll", expectedUrl));
 
-        var result = await plugin.CheckUpdateAsync(
+        var result = await plugin.CheckAsync(
             Request("BepisDB"),
             CancellationToken.None);
 
@@ -49,16 +73,16 @@ public sealed class GitHubReleaseUpdatePluginTests
     }
 
     [Fact]
-    public async Task CheckUpdateAsync_MultipleDlls_SelectsVersionedPluginAssembly()
+    public async Task CheckAsync_MultipleDlls_SelectsVersionedPluginAssembly()
     {
         const string expectedUrl = "https://example.test/SceneGallery.Plugin.PixivAuthors-2.3.4.dll";
-        using var plugin = CreatePlugin(
+        await using var plugin = CreatePlugin(
             "2.3.4",
             ("Dependency.dll", "https://example.test/Dependency.dll"),
             ("SceneGallery.Plugin.Helper.dll", "https://example.test/SceneGallery.Plugin.Helper.dll"),
             ("SceneGallery.Plugin.PixivAuthors-2.3.4.dll", expectedUrl));
 
-        var result = await plugin.CheckUpdateAsync(
+        var result = await plugin.CheckAsync(
             Request("Pixiv Authors"),
             CancellationToken.None);
 
@@ -67,21 +91,21 @@ public sealed class GitHubReleaseUpdatePluginTests
     }
 
     [Fact]
-    public async Task CheckUpdateAsync_NoMatchingAsset_LogsAndSkipsUpdate()
+    public async Task CheckAsync_NoMatchingAsset_LogsAndSkipsUpdate()
     {
-        var host = new RecordingHost();
-        using var plugin = CreatePlugin(
+        var context = new FakePluginContext();
+        await using var plugin = CreatePlugin(
             "3.0.0",
             ("Dependency.dll", "https://example.test/Dependency.dll"),
             ("release.zip", "https://example.test/SceneGallery.Plugin.Fanbox.dll"));
-        plugin.Initialize(host);
+        await plugin.InitializeAsync(context, CancellationToken.None);
 
-        var result = await plugin.CheckUpdateAsync(
+        var result = await plugin.CheckAsync(
             Request("Fanbox"),
             CancellationToken.None);
 
         Assert.Null(result);
-        Assert.Contains(host.Messages, message => message.Contains("No usable asset", StringComparison.Ordinal));
+        Assert.Contains(context.Log.Messages, message => message.Contains("No usable asset", StringComparison.Ordinal));
     }
 
     private static GitHubReleaseUpdatePlugin CreatePlugin(
@@ -114,14 +138,5 @@ public sealed class GitHubReleaseUpdatePluginTests
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json"),
             });
-    }
-
-    private sealed class RecordingHost : IPluginHost
-    {
-        public string StorageDirectory => "";
-
-        public List<string> Messages { get; } = [];
-
-        public void Log(string message) => Messages.Add(message);
     }
 }

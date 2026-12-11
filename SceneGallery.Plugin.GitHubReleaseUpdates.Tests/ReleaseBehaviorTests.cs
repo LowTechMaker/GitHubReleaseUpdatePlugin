@@ -15,15 +15,15 @@ public sealed class ReleaseBehaviorTests
     [InlineData("http://api.github.com/repos/example/plugin/releases", "https://api.github.com/repos/example/plugin/releases/latest")]
     public async Task NormalizesRequestAndPreservesHeaders(string url, string expected)
     {
-        using var plugin = new GitHubReleaseUpdatePlugin(new Handler((request, _) =>
+        await using var plugin = new GitHubReleaseUpdatePlugin(new Handler((request, _) =>
         {
             Assert.Equal(expected, request.RequestUri!.AbsoluteUri);
             Assert.Contains("application/vnd.github+json", request.Headers.Accept.ToString());
             Assert.Equal("SceneGallery-GitHubReleaseUpdatePlugin/1.0", request.Headers.UserAgent.ToString());
             return Task.FromResult(Response("null"));
         }));
-        Assert.True(plugin.CanCheckUpdate(Request(url)));
-        Assert.Null(await plugin.CheckUpdateAsync(Request(url), CancellationToken.None));
+        Assert.True(plugin.CanCheck(Request(url)));
+        Assert.Null(await plugin.CheckAsync(Request(url), CancellationToken.None));
     }
 
     [Theory]
@@ -33,9 +33,9 @@ public sealed class ReleaseBehaviorTests
     [InlineData("https://api.github.com/notrepos/owner/repo")]
     public async Task UnsupportedUrlNeverRequestsNetwork(string url)
     {
-        using var plugin = new GitHubReleaseUpdatePlugin(new Handler((_, _) => throw new Exception("unexpected HTTP")));
-        Assert.False(plugin.CanCheckUpdate(Request(url)));
-        Assert.Null(await plugin.CheckUpdateAsync(Request(url), CancellationToken.None));
+        await using var plugin = new GitHubReleaseUpdatePlugin(new Handler((_, _) => throw new Exception("unexpected HTTP")));
+        Assert.False(plugin.CanCheck(Request(url)));
+        Assert.Null(await plugin.CheckAsync(Request(url), CancellationToken.None));
     }
 
     [Theory]
@@ -53,8 +53,8 @@ public sealed class ReleaseBehaviorTests
                 new { name = "scenegallery.plugin.testplugin.DLL", browser_download_url = "https://example.test/unversioned" }
             }
         });
-        using var plugin = WithJson(json);
-        var result = await plugin.CheckUpdateAsync(Request(), CancellationToken.None);
+        await using var plugin = WithJson(json);
+        var result = await plugin.CheckAsync(Request(), CancellationToken.None);
         Assert.NotNull(result);
         Assert.Equal(expected, result.Version);
         Assert.Equal("https://example.test/unversioned", result.DownloadUrl);
@@ -71,8 +71,8 @@ public sealed class ReleaseBehaviorTests
     [InlineData("{\"tag_name\":\"1\",\"assets\":[{\"name\":null}]}")]
     public async Task UnusableReleaseReturnsNoUpdate(string json)
     {
-        using var plugin = WithJson(json);
-        Assert.Null(await plugin.CheckUpdateAsync(Request(), CancellationToken.None));
+        await using var plugin = WithJson(json);
+        Assert.Null(await plugin.CheckAsync(Request(), CancellationToken.None));
     }
 
     [Theory]
@@ -81,13 +81,32 @@ public sealed class ReleaseBehaviorTests
     [InlineData(500)]
     public async Task HttpFailureReturnsNullAndLogs(int status)
     {
-        var host = new Host();
-        using var plugin = new GitHubReleaseUpdatePlugin(new Handler((_, _) =>
+        var context = new FakePluginContext();
+        await using var plugin = new GitHubReleaseUpdatePlugin(new Handler((_, _) =>
             Task.FromResult(new HttpResponseMessage((HttpStatusCode)status))));
-        plugin.Initialize(host);
-        Assert.Null(await plugin.CheckUpdateAsync(Request(), CancellationToken.None));
-        Assert.Single(host.Messages);
-        Assert.Contains("GitHub release check failed", host.Messages[0]);
+        await plugin.InitializeAsync(context, CancellationToken.None);
+        Assert.Null(await plugin.CheckAsync(Request(), CancellationToken.None));
+        var message = Assert.Single(context.Log.Messages);
+        Assert.Contains("GitHub release check failed", message);
+    }
+
+    [Fact]
+    public async Task HostShutdownCancelsARunningCheck()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var context = new FakePluginContext();
+        await using var plugin = new GitHubReleaseUpdatePlugin(new Handler(async (_, ct) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return Response("null");
+        }));
+        await plugin.InitializeAsync(context, CancellationToken.None);
+        var operation = plugin.CheckAsync(Request(), CancellationToken.None);
+        await started.Task;
+        context.Stop();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
+        Assert.Empty(context.Log.Messages);
     }
 
     [Fact]
@@ -95,13 +114,13 @@ public sealed class ReleaseBehaviorTests
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cts = new CancellationTokenSource();
-        using var plugin = new GitHubReleaseUpdatePlugin(new Handler(async (_, ct) =>
+        await using var plugin = new GitHubReleaseUpdatePlugin(new Handler(async (_, ct) =>
         {
             started.SetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             return Response("null");
         }));
-        var operation = plugin.CheckUpdateAsync(Request(), cts.Token);
+        var operation = plugin.CheckAsync(Request(), cts.Token);
         await started.Task;
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
@@ -113,13 +132,13 @@ public sealed class ReleaseBehaviorTests
     [InlineData(2001)]
     public async Task ChangelogRetainsExistingLimit(int length)
     {
-        using var plugin = WithJson(JsonSerializer.Serialize(new
+        await using var plugin = WithJson(JsonSerializer.Serialize(new
         {
             tag_name = "1",
             body = " " + new string('a', length) + " ",
             assets = new[] { new { name = "SceneGallery.Plugin.TestPlugin.dll", browser_download_url = "https://example.test/a" } }
         }));
-        var result = await plugin.CheckUpdateAsync(Request(), CancellationToken.None);
+        var result = await plugin.CheckAsync(Request(), CancellationToken.None);
         Assert.NotNull(result);
         Assert.Equal(length == 0 ? null : new string('a', Math.Min(length, 2000)) + (length > 2000 ? "..." : ""), result.Changelog);
     }
@@ -132,11 +151,5 @@ public sealed class ReleaseBehaviorTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => respond(request, cancellationToken);
-    }
-    private sealed class Host : IPluginHost
-    {
-        public string StorageDirectory => "";
-        internal List<string> Messages { get; } = [];
-        public void Log(string message) => Messages.Add(message);
     }
 }

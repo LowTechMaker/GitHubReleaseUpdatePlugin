@@ -1,18 +1,19 @@
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using SceneGallery.PluginSdk;
-
-[assembly: AssemblyMetadata("PluginDescription", "Checks plugin updates from GitHub Releases")]
-[assembly: AssemblyMetadata("PluginUpdateUrl", "https://github.com/LowTechMaker/GitHubReleaseUpdatePlugin")]
-[assembly: InternalsVisibleTo("SceneGallery.Plugin.GitHubReleaseUpdates.Tests")]
 
 namespace SceneGallery.Plugin.GitHubReleaseUpdates;
 
-public sealed class GitHubReleaseUpdatePlugin : IPluginUpdateProvider, IDisposable
+/// <summary>
+/// Entry point: registers one <see cref="IUpdateSource"/> (itself) that reads the
+/// latest GitHub release of a plugin's repository. Name, version and update
+/// address come from plugin.json, which the SDK build targets generate from
+/// the csproj.
+/// </summary>
+public sealed class GitHubReleaseUpdatePlugin : IPlugin, IUpdateSource
 {
     private readonly GitHubReleaseClient _client;
 
-    private IPluginHost? _host;
+    private IPluginLog? _log;
+    private CancellationToken _stopping;
 
     public GitHubReleaseUpdatePlugin()
         : this(new HttpClientHandler())
@@ -24,23 +25,28 @@ public sealed class GitHubReleaseUpdatePlugin : IPluginUpdateProvider, IDisposab
         _client = new GitHubReleaseClient(handler);
     }
 
-    public string Name => "GitHub Release Updates";
+    public Task InitializeAsync(IPluginContext context, CancellationToken ct)
+    {
+        _log = context.Log;
+        _stopping = context.Stopping;
+        context.Register<IUpdateSource>(this);
+        return Task.CompletedTask;
+    }
 
-    public string Version => typeof(GitHubReleaseUpdatePlugin).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
-
-    public void Initialize(IPluginHost host) => _host = host;
-
-    public bool CanCheckUpdate(PluginUpdateRequest request)
+    public bool CanCheck(PluginUpdateRequest request)
         => GitHubReleasePolicy.TryGetLatestReleaseApiUrl(request.UpdateUrl, out _);
 
-    public async Task<PluginUpdateResult?> CheckUpdateAsync(PluginUpdateRequest request, CancellationToken ct)
+    public async Task<PluginUpdateResult?> CheckAsync(PluginUpdateRequest request, CancellationToken ct)
     {
         if (!GitHubReleasePolicy.TryGetLatestReleaseApiUrl(request.UpdateUrl, out var apiUrl))
             return null;
 
+        // A caller's token and the host's shutdown both end the request; either
+        // surfaces as OperationCanceledException, never as "no update".
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping);
         try
         {
-            var release = await _client.FetchAsync(apiUrl, ct).ConfigureAwait(false);
+            var release = await _client.FetchAsync(apiUrl, linked.Token).ConfigureAwait(false);
             if (release is null || release.Draft || string.IsNullOrWhiteSpace(release.TagName))
                 return null;
 
@@ -48,7 +54,7 @@ public sealed class GitHubReleaseUpdatePlugin : IPluginUpdateProvider, IDisposab
             var downloadUrl = GitHubReleasePolicy.PickDownloadUrl(release, request.PluginName, version);
             if (downloadUrl is null)
             {
-                _host?.Log($"No usable asset for {request.PluginName} in GitHub release {release.TagName}.");
+                _log?.Warn($"No usable asset for {request.PluginName} in GitHub release {release.TagName}.");
                 return null;
             }
 
@@ -63,10 +69,14 @@ public sealed class GitHubReleaseUpdatePlugin : IPluginUpdateProvider, IDisposab
         }
         catch (Exception ex)
         {
-            _host?.Log($"GitHub release check failed for {request.PluginName}: {ex.Message}");
+            _log?.Warn($"GitHub release check failed for {request.PluginName}: {ex.Message}");
             return null;
         }
     }
 
-    public void Dispose() => _client.Dispose();
+    public ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        return ValueTask.CompletedTask;
+    }
 }

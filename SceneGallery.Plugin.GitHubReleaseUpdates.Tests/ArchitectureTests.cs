@@ -29,24 +29,23 @@ namespace SceneGallery.Plugin.GitHubReleaseUpdates.Tests
             Assert.Equal([typeof(GitHubReleaseUpdatePlugin)], PluginAssembly.GetExportedTypes());
             var plugin = typeof(GitHubReleaseUpdatePlugin);
             Assert.NotNull(plugin.GetConstructor(Type.EmptyTypes));
-            Assert.Equal(new[] { typeof(IDisposable), typeof(IPlugin), typeof(IPluginUpdateProvider) }.OrderBy(t => t.FullName),
+            Assert.Equal(new[] { typeof(IAsyncDisposable), typeof(IPlugin), typeof(IPluginCapability), typeof(IUpdateSource) }.OrderBy(t => t.FullName),
                 plugin.GetInterfaces().OrderBy(t => t.FullName));
-            Assert.Equal(new[] { "CanCheckUpdate", "CheckUpdateAsync", "Dispose", "Initialize", "get_Name", "get_Version" },
+            Assert.Equal(new[] { "CanCheck", "CheckAsync", "DisposeAsync", "InitializeAsync" },
                 plugin.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal));
             // Interface maps pin return/parameter signatures too; no extra public overload is allowed.
-            Assert.All(new[] { typeof(IPlugin), typeof(IPluginUpdateProvider), typeof(IDisposable) }, capability =>
+            Assert.All(new[] { typeof(IPlugin), typeof(IUpdateSource), typeof(IAsyncDisposable) }, capability =>
                 Assert.NotEmpty(plugin.GetInterfaceMap(capability).TargetMethods));
-            using var instance = new GitHubReleaseUpdatePlugin();
-            Assert.Equal("GitHub Release Updates", instance.Name);
-            Assert.Equal("https://github.com/LowTechMaker/GitHubReleaseUpdatePlugin", PluginAssembly
-                .GetCustomAttributes<AssemblyMetadataAttribute>().Single(x => x.Key == "PluginUpdateUrl").Value);
+            // Identity (name, version, update address) lives in plugin.json only, not in attributes or members.
+            Assert.DoesNotContain(PluginAssembly.GetCustomAttributes<AssemblyMetadataAttribute>(),
+                x => x.Key.StartsWith("Plugin", StringComparison.Ordinal));
         }
 
         [Fact]
         public void ShippingAssemblyDoesNotReferenceHostOtherPluginsOrTestInfrastructure()
         {
             var references = PluginAssembly.GetReferencedAssemblies();
-            Assert.Equal(new Version(1, 0, 0, 0), Assert.Single(references,
+            Assert.Equal(new Version(2, 0, 0, 0), Assert.Single(references,
                 reference => reference.Name == "SceneGallery.PluginSdk").Version);
             Assert.DoesNotContain(references, reference =>
                 reference.Name!.StartsWith("KoikatsuSceneGallery", StringComparison.Ordinal)
@@ -63,7 +62,7 @@ namespace SceneGallery.Plugin.GitHubReleaseUpdates.Tests
             Assert.Equal(3, selected.GetTypes().Count());
             Assert.True(selected.ShouldNot().HaveDependencyOnAny(
                 "System.Net.Http", "System.IO.File", typeof(GitHubReleaseClient).FullName!,
-                typeof(GitHubReleaseUpdatePlugin).FullName!, typeof(IPluginHost).FullName!).GetResult().IsSuccessful);
+                typeof(GitHubReleaseUpdatePlugin).FullName!, typeof(IPluginContext).FullName!).GetResult().IsSuccessful);
         }
 
         [Fact]
@@ -73,7 +72,7 @@ namespace SceneGallery.Plugin.GitHubReleaseUpdates.Tests
             Assert.Single(selected.GetTypes());
             Assert.True(selected.ShouldNot().HaveDependencyOnAny(
                 typeof(GitHubReleaseUpdatePlugin).FullName!, typeof(GitHubReleasePolicy).FullName!,
-                typeof(IPluginHost).FullName!).GetResult().IsSuccessful);
+                typeof(IPluginContext).FullName!).GetResult().IsSuccessful);
         }
 
         [Theory]

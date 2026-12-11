@@ -7,22 +7,31 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
     <DefaultItemExcludes>$(DefaultItemExcludes);SceneGallery.Plugin.GitHubReleaseUpdates.Tests\**</DefaultItemExcludes>
-    <SceneGalleryAppDir Condition="'$(SceneGalleryAppDir)' == ''">$(MSBuildThisFileDirectory)..\KoikatsuSceneGallery</SceneGalleryAppDir>
+    <SceneGalleryAppDir Condition="'$(SceneGalleryAppDir)' == ''">$(MSBuildThisFileDirectory)..\KoikatsuSceneGallery\src\KoikatsuSceneGallery</SceneGalleryAppDir>
+
+    <!-- The SDK's build targets turn these into plugin.json next to the DLL (ADR-005). The id keys the plugin's data folder and must never change. -->
+    <SceneGalleryPluginId>github-release-updates</SceneGalleryPluginId>
+    <SceneGalleryPluginName>GitHub Release Updates</SceneGalleryPluginName>
+    <SceneGalleryPluginEntryType>SceneGallery.Plugin.GitHubReleaseUpdates.GitHubReleaseUpdatePlugin</SceneGalleryPluginEntryType>
+    <SceneGalleryPluginDescription>Checks plugin updates from GitHub Releases</SceneGalleryPluginDescription>
+    <SceneGalleryPluginUpdateUrl>https://github.com/LowTechMaker/GitHubReleaseUpdatePlugin</SceneGalleryPluginUpdateUrl>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SceneGallery.PluginSdk" Version="1.3.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="SceneGallery.PluginSdk" Version="2.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <InternalsVisibleTo Include="SceneGallery.Plugin.GitHubReleaseUpdates.Tests" />
   </ItemGroup>
 
   <PropertyGroup>
     <AppRid Condition="'$(AppRid)' == ''">win-x64</AppRid>
     <DeployPluginToApp Condition="'$(DeployPluginToApp)' == ''">true</DeployPluginToApp>
-    <AppPluginsDir>$(SceneGalleryAppDir)\bin\$(Configuration)\net10.0-windows10.0.26100.0\$(AppRid)\Plugins\GitHubReleaseUpdates</AppPluginsDir>
+    <AppPluginsDir>$(SceneGalleryAppDir)\bin\$(Configuration)\net10.0-windows10.0.26100.0\$(AppRid)\Plugins\github-release-updates</AppPluginsDir>
     <AppPluginsRoot>$(SceneGalleryAppDir)\bin\$(Configuration)\net10.0-windows10.0.26100.0\$(AppRid)\Plugins</AppPluginsRoot>
   </PropertyGroup>
 
   <Target Name="CopyToAppPlugins" AfterTargets="Build" Condition="'$(DeployPluginToApp)' == 'true' and Exists('$(SceneGalleryAppDir)')">
     <Message Text="Plugin (folder) -> $(AppPluginsDir)" Importance="high" />
+    <!-- SDK 1.x deployed a loose copy at the Plugins root too; the app lists that as a second, broken plugin. -->
     <ItemGroup>
       <_RootSingleFilePlugin Include="$(AppPluginsRoot)\$(AssemblyName).dll" />
       <_RootSingleFilePlugin Include="$(AppPluginsRoot)\$(AssemblyName).pdb" />
@@ -38,11 +47,4 @@
       SkipUnchangedFiles="true" />
   </Target>
 
-  <Target Name="CopySingleFilePlugin" AfterTargets="Build" Condition="'$(DeployPluginToApp)' == 'true' and Exists('$(SceneGalleryAppDir)')">
-    <Message Text="Plugin (single) -> $(AppPluginsRoot)\$(AssemblyName).dll" Importance="high" />
-    <Copy
-      SourceFiles="$(OutDir)$(AssemblyName).dll"
-      DestinationFolder="$(AppPluginsRoot)"
-      SkipUnchangedFiles="true" />
-  </Target>
 </Project>
